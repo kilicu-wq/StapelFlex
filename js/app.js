@@ -304,7 +304,7 @@ function renderTrain() {
       lastHtml = `<div class="last-time">Zuletzt (KW ${kwNum(last.week)}, ${fmtWd(last.date)} ${fmtShort(last.date)}): ${esc(setsText(last.sets))}${up}</div>`;
     } else lastHtml = `<div class="last-time" style="border-left-color:var(--text-faint);color:var(--text-faint)">Zum ersten Mal – viel Erfolg!</div>`;
     h += `<div class="card ${en.done ? 'done' : ''}">
-      <div class="card-top"><div><div class="ex-name">${esc(name)}</div><div class="ex-group">${esc(gname)}</div></div>
+      <div class="card-top"><div class="ex-title" data-act="swap" data-e="${ei}" role="button" aria-label="Übung tauschen"><div class="ex-name">${esc(name)}</div><div class="ex-group">${esc(gname)} <span class="swap-hint">⇄</span></div></div>
       <div class="card-controls">
         <div class="reorder-btns">
           <button class="reorder-btn" data-act="move" data-e="${ei}" data-d="-1" ${ei === 0 ? 'disabled' : ''} aria-label="Nach oben">▲</button>
@@ -322,7 +322,7 @@ function renderTrain() {
           <button class="del-set" data-act="del-set" data-e="${ei}" data-s="${si}" aria-label="Satz löschen">✕</button>
         </div>`).join('')}
       </div>
-      <div class="card-actions"><button class="link-btn" data-act="add-set" data-e="${ei}">＋ Satz</button><button class="link-btn danger" data-act="del-ex" data-e="${ei}">Übung entfernen</button></div>
+      <div class="card-actions"><button class="link-btn" data-act="add-set" data-e="${ei}">＋ Satz</button><button class="link-btn" data-act="swap" data-e="${ei}">⇄ Tauschen</button><button class="link-btn danger" data-act="del-ex" data-e="${ei}">Übung entfernen</button></div>
     </div>`;
   });
 
@@ -338,17 +338,24 @@ function renderTrain() {
 }
 
 /* ---------- Übungs-Picker (Muskelgruppen als Dropdowns) ---------- */
+// swapIdx: null = Übung hinzufügen, Zahl = diese Übung des Tages tauschen
+let swapIdx = null;
 function openPicker(openGroup) {
   const d = curDay(); if (!d) return;
   const inDay = d.entries.map(e => e.ex);
-  let h = `<div class="sheet-head"><div class="sheet-title">Übung hinzufügen</div><button class="sheet-close" data-act="close">✕</button></div><div class="sheet-body" id="picker-body">`;
+  const swapping = swapIdx !== null && d.entries[swapIdx];
+  const cur = swapping ? exById(d.entries[swapIdx].ex) : null;
+  if (swapping && openGroup === undefined && cur) openGroup = cur.group.id;
+  let h = `<div class="sheet-head"><div><div class="sheet-title">${swapping ? 'Übung tauschen' : 'Übung hinzufügen'}</div>${swapping ? `<div class="sheet-sub">statt: ${esc(cur ? cur.ex.name : 'Unbekannte Übung')}</div>` : ''}</div><button class="sheet-close" data-act="close">✕</button></div><div class="sheet-body" id="picker-body">`;
   activeGroups().forEach(g => {
     const exs = g.ex.filter(e => !e.archived);
     h += `<details class="group" ${openGroup === g.id ? 'open' : ''} data-g="${g.id}"><summary><span class="gdot"></span>${esc(g.name)}<span class="count">${exs.length} Übungen</span></summary>`;
     exs.forEach(e => {
       const last = lastPerformance(e.id, '9999-12-31');
       const added = inDay.includes(e.id);
-      h += `<div class="ex-row" data-act="pick" data-ex="${e.id}" data-g="${g.id}"><div class="nm">${esc(e.name)}<div class="meta">${last ? 'zuletzt ' + fmtShort(last.date) + ' · ' + esc(setsText(last.sets)) : 'noch nie trainiert'}</div></div>${added ? '<span class="added">✓ drin</span>' : '<span class="plus">＋</span>'}</div>`;
+      const isCur = swapping && d.entries[swapIdx].ex === e.id;
+      const mark = isCur ? '<span class="added">aktuell</span>' : added ? '<span class="added">✓ drin</span>' : `<span class="plus">${swapping ? '⇄' : '＋'}</span>`;
+      h += `<div class="ex-row" data-act="pick" data-ex="${e.id}" data-g="${g.id}"><div class="nm">${esc(e.name)}<div class="meta">${last ? 'zuletzt ' + fmtShort(last.date) + ' · ' + esc(setsText(last.sets)) : 'noch nie trainiert'}</div></div>${mark}</div>`;
     });
     h += `<div class="new-ex"><input class="txt" placeholder="Neue Übung in ${esc(g.name)}…" data-newex="${g.id}"/><button class="small-btn" data-act="new-ex-pick" data-g="${g.id}">＋</button></div></details>`;
   });
@@ -557,7 +564,7 @@ function previewRestore(parsed) {
 
 /* ================= Sheets ================= */
 function showSheet(html) { document.getElementById('sheet').innerHTML = html; document.getElementById('overlay').classList.remove('hidden'); }
-function closeSheet() { document.getElementById('overlay').classList.add('hidden'); if (S.view.tab === 'train') render(); }
+function closeSheet() { swapIdx = null; document.getElementById('overlay').classList.add('hidden'); if (S.view.tab === 'train') render(); }
 function confirmSheet(title, text, okLabel, onOk, danger) {
   showSheet(`<div class="sheet-head"><div class="sheet-title">${esc(title)}</div><button class="sheet-close" data-act="close">✕</button></div><p style="margin:0;font-size:13px;color:var(--text-dim);line-height:1.5">${text}</p><div class="btn-row"><button class="big-btn secondary" data-act="close">Abbrechen</button><button class="big-btn ${danger ? 'danger' : ''}" id="confirm-ok">${esc(okLabel)}</button></div>`);
   document.getElementById('confirm-ok').onclick = () => { document.getElementById('overlay').classList.add('hidden'); onOk(); };
@@ -602,6 +609,20 @@ function addEntry(exId) {
   d.entries.push({ id: uid(), ex: exId, sets, done: false });
   save(); toast('Hinzugefügt: ' + exById(exId).ex.name);
 }
+function swapEntry(idx, exId) {
+  const d = curDay(); const en = d && d.entries[idx]; if (!en) return false;
+  if (en.ex === exId) return true;
+  if (d.entries.some(e => e.ex === exId)) { toast('Schon im Training'); return false; }
+  en.ex = exId;
+  // Noch nichts eingetragen -> Sätze/Gewichte der neuen Übung vom letzten Mal vorbelegen.
+  // Schon Wdh eingetragen -> Sätze behalten (wurden mit der neuen Übung gemacht).
+  if (!en.sets.some(s => s.reps)) {
+    const last = lastPerformance(exId, d.date);
+    en.sets = last ? last.sets.map(s => ({ kg: s.kg, reps: '' })) : en.sets.map(() => ({ kg: '', reps: '' }));
+  }
+  save(); toast('Getauscht: ' + exById(exId).ex.name);
+  return true;
+}
 function newExercise(gid) {
   const inp = document.querySelector(`[data-newex="${gid}"]`); const name = inp && inp.value.trim();
   if (!name) { if (inp) inp.focus(); return null; }
@@ -640,9 +661,18 @@ document.addEventListener('click', ev => {
       if (filled) confirmSheet('Übung entfernen?', 'Die eingetragenen Sätze dieser Übung an diesem Tag gehen verloren.', 'Entfernen', doIt, true); else doIt();
       break;
     }
-    case 'picker': openPicker(); break;
-    case 'pick': addEntry(t.dataset.ex); openPicker(t.dataset.g); break;
-    case 'new-ex-pick': { const id = newExercise(t.dataset.g); if (id) { addEntry(id); openPicker(t.dataset.g); } break; }
+    case 'picker': swapIdx = null; openPicker(); break;
+    case 'swap': swapIdx = ei; openPicker(); break;
+    case 'pick':
+      if (swapIdx !== null) { if (swapEntry(swapIdx, t.dataset.ex)) { swapIdx = null; closeSheet(); } }
+      else { addEntry(t.dataset.ex); openPicker(t.dataset.g); }
+      break;
+    case 'new-ex-pick': {
+      const id = newExercise(t.dataset.g); if (!id) break;
+      if (swapIdx !== null) { if (swapEntry(swapIdx, id)) { swapIdx = null; closeSheet(); } }
+      else { addEntry(id); openPicker(t.dataset.g); }
+      break;
+    }
     case 'new-ex': { const id = newExercise(t.dataset.g); if (id) { S.view.catOpen = t.dataset.g; save(); render(); toast('Übung angelegt'); } break; }
     case 'del-cat-ex': {
       const r = exById(t.dataset.ex); const n = usageCount(t.dataset.ex);
